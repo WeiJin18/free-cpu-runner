@@ -1,0 +1,28 @@
+#weijinzi
+# 【前因后果】
+# 免费套餐宣称 20 个并发作业 × 4 核 = 理论上限 80 核。
+# 为验证并发是否真的能同时跑起来（而不只是排队），用一个 4 作业的 matrix 实测。
+# 每作业只打印开始时间、hostname、nproc 后 sleep 45 秒，用于核对时间重叠。
+# 【内容简介】
+# 手动或 push 触发；4 个矩阵作业并发执行，日志可核对起止时间是否重叠。
+name: parallel-check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: 并行探针
+        run: |
+          echo "shard=${{ matrix.shard }} host=$(hostname) nproc=$(nproc) start=$(date -u +%FT%TZ)"
+          sleep 45
+          echo "shard=${{ matrix.shard }} end=$(date -u +%FT%TZ)"
