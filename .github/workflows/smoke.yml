@@ -1,0 +1,63 @@
+#weijinzi
+# 【前因后果】
+# 2026-12-24 核实外部免费 CPU 时，确认 GitHub 账号可立即动用 GitHub Actions。
+# 但"公开仓标准 runner = 4 核 / 16GB / 免费不限分钟"只是资料说法，需要实测确认。
+# 故建此公开仓库，用一个最小 workflow 打印真实机器规格与基准速度。
+# 实测结果回填本目录 README，作为后续"派活"设计的事实依据。
+# 【内容简介】
+# 触发方式：push 到 main 或手动 workflow_dispatch。
+# 步骤：打印 nproc / lscpu / 内存 / 磁盘 → 跑 sha256 单核基准 → 1/2/4/8 进程并行吞吐。
+name: smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  info:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 机器规格
+        run: |
+          echo "=== hostname ==="; hostname
+          echo "=== nproc ==="; nproc
+          echo "=== cpu_count ==="; python3 -c "import os; print(os.cpu_count())"
+          echo "=== lscpu ==="; lscpu | grep -E "Model name|^CPU\(s\)|Thread\(s\)|Core\(s\)|Socket|MHz" || true
+          echo "=== mem ==="; free -h
+          echo "=== disk ==="; df -h / /home/runner 2>/dev/null || df -h /
+          echo "=== runner os ==="; cat /etc/os-release | head -3
+
+      - name: 单核基准
+        run: |
+          python3 - <<'PY'
+          import time, hashlib
+          h = b"x" * 1000
+          n = 200000
+          t = time.time()
+          for _ in range(n):
+              h = hashlib.sha256(h).digest()
+          print(f"sha256_loops_per_sec={n/(time.time()-t):.0f}")
+          PY
+
+      - name: 多进程并行吞吐
+        run: |
+          python3 - <<'PY'
+          import multiprocessing as mp, time, hashlib, os
+          def work(_):
+              h = b"x" * 1000
+              n = 100000
+              t = time.time()
+              for _ in range(n):
+                  h = hashlib.sha256(h).digest()
+              return n / (time.time() - t)
+          print("cpu_count:", os.cpu_count())
+          for p in (1, 2, 4, 8):
+              t = time.time()
+              with mp.Pool(p) as pool:
+                  rates = pool.map(work, range(p))
+              print(f"procs={p} wall={time.time()-t:.2f}s total_rate={sum(rates):.0f} per_proc={sum(rates)/p:.0f}")
+          PY
